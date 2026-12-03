@@ -5,7 +5,6 @@
 # ==============================================================================
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_PATH="${HOME}/.config/waydroid_settings.json"
 
 # Default Dimensions (Tablet Portrait)
@@ -109,7 +108,7 @@ fi
 WESTON_PID=$!
 
 # Wayland 소켓 생성 대기
-for i in $(seq 1 10); do
+for ((attempt=0; attempt<10; attempt++)); do
     if [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_SOCKET}" ]; then
         break
     fi
@@ -123,7 +122,7 @@ waydroid session start &
 # 백그라운드에서 세션 활성화 감지 후 해상도 프로퍼티 동기화
 if [ "$FULLSCREEN" = "false" ]; then
     (
-        for i in $(seq 1 30); do
+        for ((attempt=0; attempt<30; attempt++)); do
             if waydroid status 2>/dev/null | grep -q "Session:\s*RUNNING"; then
                 waydroid prop set persist.waydroid.width "$WIDTH" 2>/dev/null || true
                 waydroid prop set persist.waydroid.height "$HEIGHT" 2>/dev/null || true

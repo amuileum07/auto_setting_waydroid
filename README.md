@@ -16,20 +16,30 @@ Includes a **multi-language Python GUI Settings Manager** (supporting 8 language
   * **One-Click Gboard & Input Helper**: Quick IME enabling and physical keyboard `Shift + Space` language switching guide.
   * **Host File Sharing**: Shared `~/Downloads` folder with Android (`/sdcard/Download`).
   * **Network Diagnostic & Maintenance**: One-click UFW and DNS resolver.
-* ⚡ **Zero-Config Installer (`install.sh`)**: Automates package installation, Waydroid initialization, ARM translation for both AMD & Intel CPUs, and desktop shortcuts.
-* 🧹 **Clean Uninstaller (`uninstall.sh`)**: Completely and cleanly roll back containers, images, shortcuts, and network configurations.
+  * **Props and support tools** let you edit Waydroid properties, copy the Google Play device ID, and save a diagnostic report.
+* ⚡ The **automated installer** (`install.sh`) sets up Waydroid, ARM translation, and desktop shortcuts. It supports unattended runs.
+* 🧹 The **uninstaller** (`uninstall.sh`) removes Waydroid, its images, Android app data, and shortcuts.
 
 ---
 
-## ⚡ Quick Start (1-Line Setup on Fresh Laptop)
+## ⚡ Quick Start
 
-Open a terminal on your machine and run:
+Run these commands as your desktop user on Linux.
 
 ```bash
 git clone https://github.com/amuileum07/auto_setting_waydroid.git
 cd auto_setting_waydroid
 ./install.sh
 ```
+
+The installer asks for confirmation before installing packages and changing firewall and IP forwarding settings. To accept setup prompts in advance, authorize sudo first.
+
+```bash
+sudo -v
+./install.sh --yes
+```
+
+Fresh installations use the VANILLA image by default. To install Google apps on a fresh setup, run `./install.sh --image GAPPS`. You can combine this option with `-y`.
 
 ---
 
@@ -39,6 +49,7 @@ cd auto_setting_waydroid
 | :--- | :--- |
 | **`install.sh`** | Master one-click installer for Waydroid, ARM translation, network fixes, and GUI shortcuts |
 | **`waydroid_gui.py`** | Multi-language graphical settings manager and session controller |
+| **`waydroid_tools.py`** | Shared tools and terminal commands for device ID and diagnostics |
 | **`run_waydroid.sh`** | Universal launcher supporting both X11 (via Weston) and native Wayland sessions |
 | **`create_desktop_shortcut.sh`** | Generates desktop and application menu shortcut icons |
 | **`install_apk.sh`** | Helper script to easily sideload APK files into Waydroid |
@@ -63,15 +74,58 @@ cd auto_setting_waydroid
 2. Click **"Set Gboard as Default Keyboard"** in the Settings GUI Manager (or navigate to Android **Settings → System → Languages & input**).
 3. On physical laptop keyboards, toggle input languages using **`Shift + Space`**.
 
+### 4. Adjusting Waydroid Props
+
+While Waydroid is running, open **Props**, choose **Read Current Values**, then **Apply Changes** after editing. The panel covers multi-window mode, reverse scrolling, idle suspend, red and blue color swapping, fake Wi-Fi, and fake touch. Select **System default** or clear a package list to reset a value. Restart the Waydroid session to apply any properties that require it. [Waydroid Prop Options](https://docs.waydro.id/usage/waydroid-prop-options)
+
+### 5. Registering a GAPPS Device for Google Play
+
+Open the Play Store in Waydroid once, then select **Network & Tools → Google Play Device ID** in the settings manager. Approve the administrator prompt, copy the Google Services Framework ID, and enter it on Google's registration page. [Waydroid certification guide](https://docs.waydro.id/faq/google-play-certification)
+
+You can also retrieve the ID from a terminal.
+
+```bash
+python3 waydroid_tools.py device-id
+```
+
+### 6. Reporting a Problem
+
+Choose **Network & Tools → Save Diagnostic Report** to collect the Linux and Waydroid versions, container and session state, and basic network checks. You can opt in to a short Waydroid host log excerpt. Review the saved text before attaching it to a [GitHub bug report](https://github.com/amuileum07/auto_setting_waydroid/issues/new?template=bug_report.yml).
+
+```bash
+python3 waydroid_tools.py report > waydroid-report.txt
+# Add --include-logs to include recent Waydroid host logs.
+```
+
 ---
 
 ## 🗑️ Uninstallation
 
-To completely remove Waydroid and its configuration from your machine:
+To remove Waydroid, its images, and Android app data, run the following command and confirm the prompt.
 
 ```bash
 ./uninstall.sh
 ```
+
+For unattended removal, run `sudo -v` followed by `./uninstall.sh --yes` from the same terminal.
+
+## Development Checks
+
+### ShellCheck
+
+```bash
+shellcheck -- *.sh
+```
+
+### Ruff
+
+```bash
+pipx run --spec ruff==0.17.6 ruff check .
+```
+
+### GitHub Actions
+
+The Ubuntu workflow runs both linters, Bash syntax checks, and the regression tests on pull requests and pushes to `main`. To run the tests locally, use `python3 -m unittest discover -s tests -v`.
 
 ---
 

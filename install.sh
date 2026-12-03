@@ -3,7 +3,52 @@
 # Waydroid & Android Environment All-in-One Setup Script
 # Works on Linux Mint / Ubuntu / Debian (x86_64)
 # ==============================================================================
-set -e
+set -eo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: ./install.sh [-y|--yes] [--image VANILLA|GAPPS]
+  -y, --yes  Confirm setup and run without prompts. Requires sudo access upfront.
+  --image    Select the image for a fresh installation (default: VANILLA).
+  -h, --help Show this help.
+EOF
+}
+
+assume_yes=false
+image_type=VANILLA
+while (( $# )); do
+    case "$1" in
+        -y|--yes) assume_yes=true ;;
+        --image)
+            case "${2:-}" in
+                VANILLA|GAPPS) image_type="$2"; shift ;;
+                *) echo "--image requires VANILLA or GAPPS." >&2; exit 2 ;;
+            esac
+            ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "Unknown option: $1. See --help." >&2; exit 2 ;;
+    esac
+    shift
+done
+
+sudo_cmd=(sudo)
+apt_cmd=(sudo apt-get)
+if "$assume_yes"; then
+    sudo_cmd+=(-n)
+    if ! "${sudo_cmd[@]}" -v; then
+        echo "Run 'sudo -v' before unattended setup or use a session with non-interactive sudo access." >&2
+        exit 1
+    fi
+    apt_cmd=("${sudo_cmd[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=--force-confold)
+    export GIT_TERMINAL_PROMPT=0 PIP_NO_INPUT=1
+    exec </dev/null
+else
+    echo "Setup installs packages and changes host firewall and IP forwarding settings."
+    if ! read -r -p "Continue with Waydroid setup? [y/N] " answer || [[ ! "$answer" =~ ^([Yy]|[Yy][Ee][Ss])$ ]]; then
+        echo "Setup canceled."
+        exit 0
+    fi
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -15,16 +60,15 @@ echo "=========================================================="
 # 1. 필수 시스템 패키지 설치
 echo ""
 echo " [1/7] Installing essential packages, GUI libraries, and Weston..."
-sudo apt update
-sudo apt install -y curl ca-certificates lxc weston python3 python3-venv python3-tk git iptables
+"${apt_cmd[@]}" update
+"${apt_cmd[@]}" install -y curl ca-certificates lxc weston python3 python3-venv python3-tk git iptables
 
 # 2. Waydroid 공식 저장소 추가 및 설치
 echo ""
 echo " [2/7] Waydroid installation verification and in progress..."
 if ! command -v waydroid &> /dev/null; then
-    curl -s https://repo.waydro.id | sudo bash
-    sudo apt update
-    sudo apt install -y waydroid
+    curl -fsSL https://repo.waydro.id | "${sudo_cmd[@]}" bash
+    "${apt_cmd[@]}" install -y waydroid
 else
     echo "  -> Waydroid is already installed."
 fi
@@ -33,27 +77,27 @@ fi
 echo ""
 echo " [3/7] Configuring Network Forwarding and Firewall (UFW) automatically..."
 if [ -f /etc/default/ufw ]; then
-    sudo sed -i 's/DEFAULT_FORWARD_POLICY="DROP"/DEFAULT_FORWARD_POLICY="ACCEPT"/g' /etc/default/ufw
+    "${sudo_cmd[@]}" sed -i 's/DEFAULT_FORWARD_POLICY="DROP"/DEFAULT_FORWARD_POLICY="ACCEPT"/g' /etc/default/ufw
 fi
-sudo ufw route allow in on waydroid0 2>/dev/null || true
-sudo ufw route allow out on waydroid0 2>/dev/null || true
-sudo ufw allow in on waydroid0 2>/dev/null || true
-sudo ufw allow out on waydroid0 2>/dev/null || true
-sudo ufw reload 2>/dev/null || true
-sudo iptables -P FORWARD ACCEPT 2>/dev/null || true
-sudo sysctl -w net.ipv4.ip_forward=1 > /dev/null
+"${sudo_cmd[@]}" ufw route allow in on waydroid0 2>/dev/null || true
+"${sudo_cmd[@]}" ufw route allow out on waydroid0 2>/dev/null || true
+"${sudo_cmd[@]}" ufw allow in on waydroid0 2>/dev/null || true
+"${sudo_cmd[@]}" ufw allow out on waydroid0 2>/dev/null || true
+"${sudo_cmd[@]}" ufw reload 2>/dev/null || true
+"${sudo_cmd[@]}" iptables -P FORWARD ACCEPT 2>/dev/null || true
+"${sudo_cmd[@]}" sysctl -w net.ipv4.ip_forward=1 > /dev/null
 
 # 4. Waydroid 이미지 초기화 및 컨테이너 시작
 echo ""
 echo " [4/7] Initializing Waydroid image and starting service..."
-if [ ! -d "/var/lib/waydroid/images" ] || [ ! -f "/var/lib/waydroid/images/system.img" ]; then
-    echo "  -> Downloading Waydroid stock image (VANILLA) and resetting (this may take some time)..."
-    sudo waydroid init -s VANILLA
+if [[ -f /var/lib/waydroid/waydroid.cfg && -d /var/lib/waydroid/rootfs ]]; then
+    echo "  -> Keeping the existing Waydroid installation and image."
 else
-    echo "  -> An initialized Waydroid image already exists."
+    echo "  -> Downloading the Waydroid ${image_type} image (this may take some time)..."
+    "${sudo_cmd[@]}" waydroid init -s "$image_type"
 fi
 
-sudo systemctl enable --now waydroid-container
+"${sudo_cmd[@]}" systemctl enable --now waydroid-container
 
 # 5. DNS 및 가상 WiFi 속성 등록
 echo ""
@@ -79,11 +123,11 @@ fi
 CPU_VENDOR="$(grep -m1 "vendor_id" /proc/cpuinfo | awk '{print $3}')"
 if [[ "$CPU_VENDOR" =~ "AuthenticAMD" ]]; then
     echo "  -> AMD CPU Detected: Install libndk and widevine"
-    sudo "${SCRIPT_DIR}/waydroid_script/venv/bin/python3" "${SCRIPT_DIR}/waydroid_script/main.py" install libndk widevine
+    "${sudo_cmd[@]}" "${SCRIPT_DIR}/waydroid_script/venv/bin/python3" "${SCRIPT_DIR}/waydroid_script/main.py" install libndk widevine
 else
     echo "  -> Intel/Other CPUs Detected: Install libhoudini and widevine"
-    sudo "${SCRIPT_DIR}/waydroid_script/venv/bin/python3" "${SCRIPT_DIR}/waydroid_script/main.py" install libhoudini widevine || \
-    sudo "${SCRIPT_DIR}/waydroid_script/venv/bin/python3" "${SCRIPT_DIR}/waydroid_script/main.py" install libndk widevine
+    "${sudo_cmd[@]}" "${SCRIPT_DIR}/waydroid_script/venv/bin/python3" "${SCRIPT_DIR}/waydroid_script/main.py" install libhoudini widevine || \
+    "${sudo_cmd[@]}" "${SCRIPT_DIR}/waydroid_script/venv/bin/python3" "${SCRIPT_DIR}/waydroid_script/main.py" install libndk widevine
 fi
 
 # 7. Aurora Store 최신 APK 다운로드 및 바로가기 생성

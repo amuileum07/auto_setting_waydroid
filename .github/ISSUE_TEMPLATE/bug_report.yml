@@ -1,0 +1,26 @@
+name: Bug report
+description: Report a problem with the Waydroid setup suite
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Include the expected result and the actual error or behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the command and flags you used or the buttons you clicked.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic report
+      description: |
+        Use Network & Tools → Save Diagnostic Report in the Settings Manager,
+        or run `python3 waydroid_tools.py report`. Review the report before posting.
+        If the tool is unavailable, include your distribution, Waydroid version, and error output.
+      render: text

@@ -11,19 +11,27 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tkinter as tk
+import tkinter.font as tkfont
+import webbrowser
+from concurrent.futures import Future
 from dataclasses import asdict, dataclass
 from enum import Enum
 from pathlib import Path
-import tkinter as tk
-import tkinter.font as tkfont
+from tempfile import NamedTemporaryFile
+from threading import Thread
 from tkinter import filedialog, messagebox, ttk
-from typing import Dict, Final, List, Optional, Tuple
+from typing import Callable, Dict, Final, List, Optional, Tuple, TypeVar
+
+import waydroid_tools
 
 # Constants & Paths
 SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent
 CONFIG_DIR: Final[Path] = Path.home() / ".config"
 CONFIG_PATH: Final[Path] = CONFIG_DIR / "waydroid_settings.json"
 DEFAULT_SHARED_DIR: Final[Path] = Path.home() / "Downloads"
+PROP_BOOL_VALUES = ("", "true", "false")
+ToolResult = TypeVar("ToolResult")
 
 
 class Language(str, Enum):
@@ -94,6 +102,37 @@ TRANSLATIONS: Final[Dict[str, Dict[str, str]]] = {
         "tab_input": "Keyboard & Input",
         "tab_storage": "Storage & Sharing",
         "tab_network": "Network & Tools",
+        "tab_props": "Props",
+        "props_help": "Read the current values while Waydroid is running. Empty package fields restore the defaults.",
+        "prop_multi_windows": "Multi-window mode",
+        "prop_reverse_scrolling": "Reverse scrolling",
+        "prop_suspend": "Suspend when idle",
+        "prop_invert_colors": "Swap red and blue",
+        "prop_fake_wifi": "Fake Wi-Fi packages",
+        "prop_fake_touch": "Fake touch packages",
+        "prop_default": "System default",
+        "prop_on": "On",
+        "prop_off": "Off",
+        "package_help": "Separate package names with commas. Wildcards (*) are supported. Each field accepts up to 91 characters.",
+        "read_props": "Read Current Values",
+        "apply_props": "Apply Changes",
+        "props_applied": "Settings applied. Restart the Waydroid session for all changes to take effect.",
+        "props_no_changes": "No settings changed.",
+        "device_id": "Google Play Device ID",
+        "start_waydroid": "Launch Waydroid and wait for Android to start.",
+        "gsf_auth_failed": "Desktop authentication is unavailable or timed out. Try 'python3 waydroid_tools.py device-id' in a terminal.",
+        "gsf_auth_canceled": "Administrator authentication was canceled.",
+        "gsf_missing": "Install a Waydroid GAPPS image to use Google Play.",
+        "gsf_pending": "Open Google Play in Waydroid and try again after it starts.",
+        "gsf_read_error": "Unable to read the Google Services Framework ID. Check that Waydroid is running and has SQLite.",
+        "gsf_register_help": "Copy the Google Services Framework ID and submit it on Google's registration page.",
+        "copy_id": "Copy ID",
+        "copied_id": "Copied",
+        "open_registration": "Open Registration Page",
+        "generate_report": "Save Diagnostic Report…",
+        "include_logs": "Include recent Waydroid logs (review before sharing)",
+        "report_saved": "Diagnostic report saved.",
+        "tool_busy": "Working…",
         "window_presets": "Window Size Presets:",
         "preset_phone": "Phone Mode (600 x 1024)",
         "preset_tablet_p": "Tablet Portrait Mode (800 x 1200)",
@@ -134,6 +173,37 @@ TRANSLATIONS: Final[Dict[str, Dict[str, str]]] = {
         "tab_input": "키보드 및 입력",
         "tab_storage": "저장공간 및 공유",
         "tab_network": "네트워크 및 도구",
+        "tab_props": "속성",
+        "props_help": "Waydroid가 실행 중일 때 현재 값을 읽어 주세요. 패키지 입력란을 비우면 기본 설정으로 돌아갑니다.",
+        "prop_multi_windows": "멀티윈도우 모드",
+        "prop_reverse_scrolling": "스크롤 방향 반전",
+        "prop_suspend": "유휴 시 절전",
+        "prop_invert_colors": "빨강과 파랑 바꾸기",
+        "prop_fake_wifi": "가상 Wi-Fi 패키지",
+        "prop_fake_touch": "가상 터치 패키지",
+        "prop_default": "시스템 기본값",
+        "prop_on": "켜기",
+        "prop_off": "끄기",
+        "package_help": "패키지 이름은 쉼표로 구분하며 와일드카드(*)를 쓸 수 있습니다. 입력란당 최대 91자입니다.",
+        "read_props": "현재 값 읽기",
+        "apply_props": "변경 적용",
+        "props_applied": "설정을 적용했습니다. 모든 변경 사항을 반영하려면 Waydroid 세션을 다시 시작하세요.",
+        "props_no_changes": "변경된 설정이 없습니다.",
+        "device_id": "Google Play 기기 ID",
+        "start_waydroid": "Waydroid를 실행하고 Android가 시작될 때까지 기다려 주세요.",
+        "gsf_auth_failed": "관리자 인증 창을 사용할 수 없거나 시간이 초과됐습니다. 터미널에서 'python3 waydroid_tools.py device-id'를 실행해 보세요.",
+        "gsf_auth_canceled": "관리자 인증이 취소됐습니다.",
+        "gsf_missing": "Google Play를 사용하려면 Waydroid GAPPS 이미지가 필요합니다.",
+        "gsf_pending": "Waydroid에서 Google Play를 열고 초기화가 끝난 뒤 다시 시도해 주세요.",
+        "gsf_read_error": "Google 서비스 프레임워크 ID를 읽을 수 없습니다. Waydroid가 실행 중이고 SQLite가 있는지 확인해 주세요.",
+        "gsf_register_help": "Google 서비스 프레임워크 ID를 복사해 Google의 기기 등록 페이지에 입력하세요.",
+        "copy_id": "ID 복사",
+        "copied_id": "복사됨",
+        "open_registration": "등록 페이지 열기",
+        "generate_report": "진단 리포트 저장…",
+        "include_logs": "최근 Waydroid 로그 포함 (공유 전 확인)",
+        "report_saved": "진단 리포트를 저장했습니다.",
+        "tool_busy": "작업 중…",
         "window_presets": "창 크기 프리셋:",
         "preset_phone": "스마트폰 모드 (600 x 1024)",
         "preset_tablet_p": "태블릿 세로 모드 (800 x 1200)",
@@ -428,6 +498,8 @@ class WaydroidManagerApp(tk.Tk):
         super().__init__()
         self.config: AppConfig = AppConfig.load()
         self.current_lang: str = self.config.language
+        self.prop_snapshot: Optional[Dict[str, str]] = None
+        self.tool_busy = False
         
         self.title("Waydroid Settings Manager")
         self.geometry("640x580")
@@ -478,7 +550,7 @@ class WaydroidManagerApp(tk.Tk):
     def tr(self, key: str) -> str:
         """Translate a key into the currently active language."""
         lang_dict = TRANSLATIONS.get(self.current_lang, TRANSLATIONS[Language.EN.value])
-        return lang_dict.get(key, key)
+        return lang_dict.get(key, TRANSLATIONS[Language.EN.value].get(key, key))
 
     def _create_widgets(self) -> None:
         """Construct the main GUI layout."""
@@ -521,6 +593,9 @@ class WaydroidManagerApp(tk.Tk):
         self.tab_network = ttk.Frame(self.notebook, padding=16)
         self.notebook.add(self.tab_network, text=self.tr("tab_network"))
         self._setup_network_tab()
+        self.tab_props = ttk.Frame(self.notebook, padding=16)
+        self.notebook.add(self.tab_props, text=self.tr("tab_props"))
+        self._setup_props_tab()
 
         # Bottom Action Bar
         bottom_frame = ttk.Frame(self, padding=(12, 10))
@@ -531,6 +606,9 @@ class WaydroidManagerApp(tk.Tk):
         
         self.btn_launch = ttk.Button(bottom_frame, text=self.tr("btn_launch"), command=self.launch_waydroid)
         self.btn_launch.pack(side="right", padx=5)
+        self.lbl_tool_state = ttk.Label(bottom_frame, anchor="center")
+        self.lbl_tool_state.pack(side="left", fill="x", expand=True)
+        self._update_tool_controls()
 
     def _setup_display_tab(self) -> None:
         self.lbl_presets = ttk.Label(self.tab_display, text=self.tr("window_presets"), font=self.bold_font)
@@ -651,6 +729,45 @@ class WaydroidManagerApp(tk.Tk):
         self.btn_apk = ttk.Button(self.tab_network, text=self.tr("btn_install_apk"), command=self.install_apk)
         self.btn_apk.pack(anchor="w", pady=4)
 
+        ttk.Separator(self.tab_network).pack(fill="x", pady=12)
+        self.btn_device_id = ttk.Button(self.tab_network, command=self.extract_device_id)
+        self.btn_device_id.pack(anchor="w", pady=4)
+        self.btn_report = ttk.Button(self.tab_network, command=self.generate_report)
+        self.btn_report.pack(anchor="w", pady=4)
+        self.include_logs = tk.BooleanVar(value=False)
+        self.cb_include_logs = ttk.Checkbutton(self.tab_network, variable=self.include_logs)
+        self.cb_include_logs.pack(anchor="w", pady=4)
+
+    def _setup_props_tab(self) -> None:
+        self.lbl_props_help = ttk.Label(self.tab_props, wraplength=500)
+        self.lbl_props_help.pack(anchor="w", pady=(0, 8))
+        fields = ttk.Frame(self.tab_props)
+        fields.pack(fill="x")
+        fields.columnconfigure(1, weight=1)
+        self.prop_labels: Dict[str, ttk.Label] = {}
+        self.prop_combos: Dict[str, ttk.Combobox] = {}
+        self.prop_entries: Dict[str, ttk.Entry] = {}
+        for row, name in enumerate(waydroid_tools.PROP_NAMES):
+            label = ttk.Label(fields)
+            label.grid(row=row, column=0, sticky="w", padx=(0, 12), pady=3)
+            self.prop_labels[name] = label
+            if name in waydroid_tools.BOOL_PROPS:
+                combo = ttk.Combobox(fields, state="readonly", width=22)
+                combo.grid(row=row, column=1, sticky="w", pady=3)
+                self.prop_combos[name] = combo
+            else:
+                entry = ttk.Entry(fields)
+                entry.grid(row=row, column=1, sticky="ew", pady=3)
+                self.prop_entries[name] = entry
+        self.lbl_package_help = ttk.Label(self.tab_props, wraplength=500)
+        self.lbl_package_help.pack(anchor="w", pady=(8, 10))
+        actions = ttk.Frame(self.tab_props)
+        actions.pack(fill="x")
+        self.btn_read_props = ttk.Button(actions, command=self.load_props)
+        self.btn_read_props.pack(side="left", padx=(0, 6))
+        self.btn_apply_props = ttk.Button(actions, command=self.save_props)
+        self.btn_apply_props.pack(side="left")
+
     def _on_language_change(self, _event: Optional[tk.Event] = None) -> None:
         selected_idx = self.combo_lang.current()
         if 0 <= selected_idx < len(LANGUAGE_NAMES):
@@ -670,6 +787,7 @@ class WaydroidManagerApp(tk.Tk):
         self.notebook.tab(1, text=self.tr("tab_input"))
         self.notebook.tab(2, text=self.tr("tab_storage"))
         self.notebook.tab(3, text=self.tr("tab_network"))
+        self.notebook.tab(self.tab_props, text=self.tr("tab_props"))
         
         # Display tab
         self.lbl_presets.config(text=self.tr("window_presets"))
@@ -701,11 +819,168 @@ class WaydroidManagerApp(tk.Tk):
         self.lbl_net_sec.config(text=self.tr("network_section"))
         self.btn_fix_net.config(text=self.tr("btn_fix_network"))
         self.btn_apk.config(text=self.tr("btn_install_apk"))
+        self.btn_device_id.config(text=self.tr("device_id"))
+        self.btn_report.config(text=self.tr("generate_report"))
+        self.cb_include_logs.config(text=self.tr("include_logs"))
+
+        self.lbl_props_help.config(text=self.tr("props_help"))
+        self.lbl_package_help.config(text=self.tr("package_help"))
+        self.btn_read_props.config(text=self.tr("read_props"))
+        self.btn_apply_props.config(text=self.tr("apply_props"))
+        for name, label in self.prop_labels.items():
+            label.config(text=self.tr(f"prop_{name}"))
+        for name, combo in self.prop_combos.items():
+            self._set_prop_choice(name, max(0, combo.current()))
         
         # Bottom
         self.btn_stop.config(text=self.tr("btn_stop_session"))
         self.btn_launch.config(text=self.tr("btn_launch"))
+        self._update_tool_controls()
+        self.update_idletasks()
+        self.minsize(max(580, self.notebook.winfo_reqwidth() + 24), 520)
         self._check_status()
+
+    def _prop_choices(self, name: str) -> Tuple[str, ...]:
+        current = (self.prop_snapshot or {}).get(name, "")
+        if current not in PROP_BOOL_VALUES:
+            return (*PROP_BOOL_VALUES, current)
+        return PROP_BOOL_VALUES
+
+    def _set_prop_choice(self, name: str, index: int) -> None:
+        combo = self.prop_combos[name]
+        labels = [self.tr(f"prop_{key}") for key in ("default", "on", "off")]
+        labels.extend(self._prop_choices(name)[len(PROP_BOOL_VALUES):])
+        combo.configure(values=labels)
+        combo.current(index)
+
+    def _update_tool_controls(self) -> None:
+        busy_state = ["disabled" if self.tool_busy else "!disabled"]
+        for widget in (self.btn_device_id, self.btn_report, self.cb_include_logs, self.btn_read_props):
+            widget.state(busy_state)
+        can_edit = not self.tool_busy and self.prop_snapshot is not None
+        edit_state = ["!disabled" if can_edit else "disabled"]
+        for widget in (self.btn_apply_props, *self.prop_combos.values(), *self.prop_entries.values()):
+            widget.state(edit_state)
+        self.lbl_tool_state.config(text=self.tr("tool_busy") if self.tool_busy else "")
+
+    def _run_tool(self, task: Callable[[], ToolResult], done: Callable[[ToolResult], None]) -> None:
+        if self.tool_busy:
+            return
+        self.tool_busy = True
+        self._update_tool_controls()
+        future: Future[ToolResult] = Future()
+
+        def run() -> None:
+            try:
+                future.set_result(task())
+            except Exception as exc:
+                future.set_exception(exc)
+
+        def finish() -> None:
+            if not future.done():
+                self.after(75, finish)
+                return
+            self.tool_busy = False
+            self._update_tool_controls()
+            try:
+                done(future.result())
+            except waydroid_tools.ToolError as exc:
+                message = self.tr(exc.translation_key) if exc.translation_key else str(exc)
+                messagebox.showerror("Waydroid", message, parent=self)
+            except OSError as exc:
+                messagebox.showerror("Waydroid", str(exc), parent=self)
+
+        Thread(target=run, daemon=True).start()
+        self.after(75, finish)
+
+    def load_props(self) -> None:
+        def show_values(values: Dict[str, str]) -> None:
+            self.prop_snapshot = values
+            self._update_tool_controls()
+            for name in self.prop_combos:
+                self._set_prop_choice(name, self._prop_choices(name).index(values[name]))
+            for name, entry in self.prop_entries.items():
+                entry.delete(0, tk.END)
+                entry.insert(0, values[name])
+
+        self._run_tool(waydroid_tools.read_props, show_values)
+
+    def save_props(self) -> None:
+        if self.prop_snapshot is None:
+            return
+        values = {name: self._prop_choices(name)[combo.current()] for name, combo in self.prop_combos.items()}
+        values.update({name: entry.get().strip() for name, entry in self.prop_entries.items()})
+        changes = {name: value for name, value in values.items() if self.prop_snapshot[name] != value}
+        if not changes:
+            messagebox.showinfo("Waydroid", self.tr("props_no_changes"), parent=self)
+            return
+
+        def saved(_result: None) -> None:
+            self.prop_snapshot = values
+            for name in self.prop_combos:
+                self._set_prop_choice(name, self._prop_choices(name).index(values[name]))
+            messagebox.showinfo("Waydroid", self.tr("props_applied"), parent=self)
+
+        self._run_tool(lambda: waydroid_tools.apply_props(changes), saved)
+
+    def extract_device_id(self) -> None:
+        self._run_tool(lambda: waydroid_tools.get_device_id(graphical=True), self._show_device_id)
+
+    def _show_device_id(self, device_id: str) -> None:
+        dialog = tk.Toplevel(self)
+        dialog.title(self.tr("device_id"))
+        dialog.transient(self)
+        body = ttk.Frame(dialog, padding=16)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=self.tr("gsf_register_help"), wraplength=350).pack(anchor="w", pady=(0, 8))
+        entry = ttk.Entry(body, width=30)
+        entry.insert(0, device_id)
+        entry.state(["readonly"])
+        entry.pack(fill="x", pady=(0, 12))
+        actions = ttk.Frame(body)
+        actions.pack(fill="x")
+
+        def copy_id() -> None:
+            self.clipboard_clear()
+            self.clipboard_append(device_id)
+            btn_copy.config(text=self.tr("copied_id"))
+
+        btn_copy = ttk.Button(actions, text=self.tr("copy_id"), command=copy_id)
+        btn_copy.pack(side="left", padx=(0, 6))
+        ttk.Button(
+            actions, text=self.tr("open_registration"),
+            command=lambda: webbrowser.open(waydroid_tools.GOOGLE_REGISTRATION_URL),
+        ).pack(side="left")
+        dialog.bind("<Escape>", lambda event: dialog.destroy())
+        dialog.grab_set()
+        entry.focus_set()
+
+    def generate_report(self) -> None:
+        filename = filedialog.asksaveasfilename(
+            parent=self, title=self.tr("generate_report"), initialfile="waydroid-report.txt",
+            defaultextension=".txt", filetypes=[("Text", "*.txt")],
+        )
+        if not filename:
+            return
+        path = Path(filename)
+        include_logs = self.include_logs.get()
+
+        def save_report() -> None:
+            report = waydroid_tools.build_report(include_logs=include_logs)
+            temp_path = None
+            try:
+                with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as output:
+                    temp_path = Path(output.name)
+                    output.write(report)
+                temp_path.replace(path)
+            finally:
+                if temp_path is not None:
+                    temp_path.unlink(missing_ok=True)
+
+        def saved(_result: None) -> None:
+            messagebox.showinfo("Waydroid", f"{self.tr('report_saved')}\n{path}", parent=self)
+
+        self._run_tool(save_report, saved)
 
     def _on_mode_change(self) -> None:
         mode = self.mode_var.get()
@@ -748,13 +1023,13 @@ class WaydroidManagerApp(tk.Tk):
         try:
             proc = subprocess.run(
                 ["waydroid", "status"],
-                capture_output=True, text=True, check=False
+                capture_output=True, text=True, check=False, timeout=2,
             )
             if "Session:\tRUNNING" in proc.stdout or "Session: RUNNING" in proc.stdout:
                 self.lbl_status.config(text=self.tr("status_running"), foreground="#2e7d32")
             else:
                 self.lbl_status.config(text=self.tr("status_stopped"), foreground="#757575")
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             self.lbl_status.config(text=self.tr("status_stopped"), foreground="#757575")
 
     def enable_gboard(self) -> None:
