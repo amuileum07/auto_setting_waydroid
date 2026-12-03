@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import platform
 import re
 import subprocess
 import sys
+from http.client import HTTPException
 from pathlib import Path
+from urllib.request import Request, urlopen
 
+APP_VERSION = (0, 1, 0)  # Keep in sync with the GitHub release tag.
+GITHUB_REPOSITORY = "amuileum07/auto_setting_waydroid"
 BOOL_PROPS = ("multi_windows", "reverse_scrolling", "suspend", "invert_colors")
 PACKAGE_PROPS = ("fake_wifi", "fake_touch")
 PROP_NAMES = BOOL_PROPS + PACKAGE_PROPS
@@ -28,6 +33,27 @@ fi
 id=$(sqlite3 -readonly "$db" "SELECT value FROM main WHERE name = 'android_id';") || exit "$?"
 printf 'GSF_ID:%s\\n' "$id"
 """
+
+
+def get_update_url() -> str | None:
+    """Return the GitHub page for a newer stable release, if available."""
+    request = Request(
+        f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest",
+        headers={"Accept": "application/vnd.github+json"},
+    )
+    try:
+        with urlopen(request, timeout=5) as response:
+            release = json.load(response)
+    except (OSError, HTTPException, ValueError):
+        return None
+
+    tag = release.get("tag_name") if isinstance(release, dict) else None
+    if not isinstance(tag, str):
+        return None
+    version = re.fullmatch(r"v?([0-9]+)\.([0-9]+)\.([0-9]+)", tag)
+    if version and tuple(map(int, version.groups())) > APP_VERSION:
+        return f"https://github.com/{GITHUB_REPOSITORY}/releases/tag/{tag}"
+    return None
 
 
 class ToolError(RuntimeError):

@@ -1,3 +1,5 @@
+import io
+import json
 import subprocess
 import tempfile
 import unittest
@@ -9,6 +11,28 @@ import waydroid_tools as tools
 
 def process(stdout="", stderr="", code=0):
     return subprocess.CompletedProcess([], code, stdout, stderr)
+
+
+class ReleaseTests(unittest.TestCase):
+    def test_only_newer_stable_tags_link_to_the_release(self):
+        release_pages = f"https://github.com/{tools.GITHUB_REPOSITORY}/releases/tag"
+        for tag, newer in (
+            ("v0.10.0", True), ("0.9.1", True), ("v0.9.0", False),
+            ("v0.8.0", False), ("v0.10.0-rc.1", False), ("latest", False), (None, False),
+        ):
+            payload = json.dumps({"tag_name": tag}).encode()
+            with self.subTest(tag=tag), patch.object(tools, "APP_VERSION", (0, 9, 0)), patch.object(
+                tools, "urlopen", return_value=io.BytesIO(payload),
+            ):
+                expected = f"{release_pages}/{tag}" if newer else None
+                self.assertEqual(tools.get_update_url(), expected)
+
+    def test_unavailable_release_check_is_silent(self):
+        with patch.object(tools, "urlopen", side_effect=TimeoutError):
+            self.assertIsNone(tools.get_update_url())
+        for payload in (b"invalid JSON", b"[]"):
+            with self.subTest(payload=payload), patch.object(tools, "urlopen", return_value=io.BytesIO(payload)):
+                self.assertIsNone(tools.get_update_url())
 
 
 class PropertyTests(unittest.TestCase):

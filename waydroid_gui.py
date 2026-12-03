@@ -98,6 +98,7 @@ TRANSLATIONS: Final[Dict[str, Dict[str, str]]] = {
     Language.EN.value: {
         "title": "Waydroid Settings Manager",
         "lang_label": "Language:",
+        "btn_update": "Update",
         "tab_display": "Display & Window",
         "tab_input": "Keyboard & Input",
         "tab_storage": "Storage & Sharing",
@@ -169,6 +170,7 @@ TRANSLATIONS: Final[Dict[str, Dict[str, str]]] = {
     Language.KO.value: {
         "title": "Waydroid 환경설정 매니저",
         "lang_label": "언어 설정:",
+        "btn_update": "업데이트",
         "tab_display": "디스플레이 및 창",
         "tab_input": "키보드 및 입력",
         "tab_storage": "저장공간 및 공유",
@@ -240,6 +242,7 @@ TRANSLATIONS: Final[Dict[str, Dict[str, str]]] = {
     Language.JA.value: {
         "title": "Waydroid 設定マネージャー",
         "lang_label": "言語設定:",
+        "btn_update": "アップデート",
         "tab_display": "ディスプレイとウィンドウ",
         "tab_input": "キーボードと入力",
         "tab_storage": "ストレージと共有",
@@ -280,6 +283,7 @@ TRANSLATIONS: Final[Dict[str, Dict[str, str]]] = {
     Language.ZH.value: {
         "title": "Waydroid 设置管理器",
         "lang_label": "语言设置:",
+        "btn_update": "更新",
         "tab_display": "显示与窗口",
         "tab_input": "键盘与输入",
         "tab_storage": "存储与共享",
@@ -320,6 +324,7 @@ TRANSLATIONS: Final[Dict[str, Dict[str, str]]] = {
     Language.ES.value: {
         "title": "Administrador de Waydroid",
         "lang_label": "Idioma:",
+        "btn_update": "Actualizar",
         "tab_display": "Pantalla y Ventana",
         "tab_input": "Teclado y Entrada",
         "tab_storage": "Almacenamiento",
@@ -360,6 +365,7 @@ TRANSLATIONS: Final[Dict[str, Dict[str, str]]] = {
     Language.DE.value: {
         "title": "Waydroid Einstellungen",
         "lang_label": "Sprache:",
+        "btn_update": "Aktualisieren",
         "tab_display": "Anzeige & Fenster",
         "tab_input": "Tastatur & Eingabe",
         "tab_storage": "Speicher & Freigabe",
@@ -400,6 +406,7 @@ TRANSLATIONS: Final[Dict[str, Dict[str, str]]] = {
     Language.FR.value: {
         "title": "Gestionnaire Waydroid",
         "lang_label": "Langue :",
+        "btn_update": "Mettre à jour",
         "tab_display": "Affichage & Fenetre",
         "tab_input": "Clavier & Saisie",
         "tab_storage": "Stockage & Partage",
@@ -440,6 +447,7 @@ TRANSLATIONS: Final[Dict[str, Dict[str, str]]] = {
     Language.IT.value: {
         "title": "Gestore Impostazioni Waydroid",
         "lang_label": "Lingua:",
+        "btn_update": "Aggiorna",
         "tab_display": "Schermo e Finestra",
         "tab_input": "Tastiera e Input",
         "tab_storage": "Archiviazione",
@@ -509,6 +517,7 @@ class WaydroidManagerApp(tk.Tk):
         self._init_styles()
         self._create_widgets()
         self.update_language(self.current_lang)
+        self._run_in_background(waydroid_tools.get_update_url, self._show_update)
 
     def _init_typography(self) -> None:
         """Configure clean anti-aliased system fonts."""
@@ -570,6 +579,7 @@ class WaydroidManagerApp(tk.Tk):
         self.combo_lang.bind("<<ComboboxSelected>>", self._on_language_change)
         self.combo_lang.pack(side="left")
         
+        self.btn_update = ttk.Button(top_frame, text=self.tr("btn_update"))
         self.lbl_status = ttk.Label(top_frame, text="", font=self.italic_font)
         self.lbl_status.pack(side="right", padx=6)
         self._check_status()
@@ -781,6 +791,7 @@ class WaydroidManagerApp(tk.Tk):
         self.current_lang = lang_code
         self.title(self.tr("title"))
         self.lbl_lang.config(text=self.tr("lang_label"))
+        self.btn_update.config(text=self.tr("btn_update"))
         
         # Tabs
         self.notebook.tab(0, text=self.tr("tab_display"))
@@ -863,11 +874,9 @@ class WaydroidManagerApp(tk.Tk):
             widget.state(edit_state)
         self.lbl_tool_state.config(text=self.tr("tool_busy") if self.tool_busy else "")
 
-    def _run_tool(self, task: Callable[[], ToolResult], done: Callable[[ToolResult], None]) -> None:
-        if self.tool_busy:
-            return
-        self.tool_busy = True
-        self._update_tool_controls()
+    def _run_in_background(
+        self, task: Callable[[], ToolResult], done: Callable[[Future[ToolResult]], None]
+    ) -> None:
         future: Future[ToolResult] = Future()
 
         def run() -> None:
@@ -877,9 +886,21 @@ class WaydroidManagerApp(tk.Tk):
                 future.set_exception(exc)
 
         def finish() -> None:
-            if not future.done():
+            if future.done():
+                done(future)
+            else:
                 self.after(75, finish)
-                return
+
+        Thread(target=run, daemon=True).start()
+        self.after(75, finish)
+
+    def _run_tool(self, task: Callable[[], ToolResult], done: Callable[[ToolResult], None]) -> None:
+        if self.tool_busy:
+            return
+        self.tool_busy = True
+        self._update_tool_controls()
+
+        def finish(future: Future[ToolResult]) -> None:
             self.tool_busy = False
             self._update_tool_controls()
             try:
@@ -890,8 +911,13 @@ class WaydroidManagerApp(tk.Tk):
             except OSError as exc:
                 messagebox.showerror("Waydroid", str(exc), parent=self)
 
-        Thread(target=run, daemon=True).start()
-        self.after(75, finish)
+        self._run_in_background(task, finish)
+
+    def _show_update(self, checked: Future[Optional[str]]) -> None:
+        release_url = checked.result()
+        if release_url:
+            self.btn_update.config(command=lambda: webbrowser.open(release_url))
+            self.btn_update.pack(side="right", padx=(6, 0), before=self.lbl_status)
 
     def load_props(self) -> None:
         def show_values(values: Dict[str, str]) -> None:
